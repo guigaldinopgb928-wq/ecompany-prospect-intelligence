@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SearchJobStatus {
+  DRAFT
+  ESTIMATED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum Confidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum RevenueStatus {
+  UNAVAILABLE
+  DECLARED
+  LICENSED_PROVIDER
+  ESTIMATED
+}
+
+model Organization {
+  id              String                  @id @default(cuid())
+  name            String
+  createdAt       DateTime                @default(now())
+  users           Membership[]
+  searchJobs      SearchJob[]
+  companies       Company[]
+  lists           ProspectList[]
+  integrations    IntegrationConnection[]
+  auditLogs       AuditLog[]
+  suppressions    DataSuppression[]
+}
+
+model User {
+  id          String       @id @default(cuid())
+  email       String       @unique
+  name        String?
+  createdAt   DateTime     @default(now())
+  memberships Membership[]
+  auditLogs   AuditLog[]
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  role           String       @default("member")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+}
+
+model SearchJob {
+  id              String            @id @default(cuid())
+  organizationId  String
+  status          SearchJobStatus   @default(DRAFT)
+  niche           String
+  location        String
+  requestedLimit  Int
+  deliveredCount  Int               @default(0)
+  costEstimateUsd Decimal?          @db.Decimal(12, 4)
+  actualCostUsd   Decimal?          @db.Decimal(12, 4)
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  filters         SearchFilter[]
+  results         SearchResult[]
+  usage           ProviderUsage[]
+}
+
+model SearchFilter {
+  id          String    @id @default(cuid())
+  searchJobId String
+  key         String
+  value       Json
+  searchJob   SearchJob @relation(fields: [searchJobId], references: [id], onDelete: Cascade)
+}
+
+model SearchResult {
+  id          String    @id @default(cuid())
+  searchJobId String
+  companyId   String?
+  externalId  String
+  provider    String
+  confidence  Confidence @default(MEDIUM)
+  rawPayload   Json?
+  createdAt   DateTime   @default(now())
+  searchJob    SearchJob  @relation(fields: [searchJobId], references: [id], onDelete: Cascade)
+  company      Company?   @relation(fields: [companyId], references: [id])
+
+  @@index([provider, externalId])
+}
+
+model Company {
+  id                    String                @id @default(cuid())
+  organizationId         String
+  name                  String
+  legalName             String?
+  cnpj                  String?
+  category              String?
+  address               String?
+  city                  String?
+  state                 String?
+  postalCode            String?
+  phone                 String?
+  whatsapp              String?
+  website               String?
+  domain                String?
+  rating                Decimal?              @db.Decimal(3, 2)
+  ratingCount           Int?
+  registrationStatus    String?
+  size                  String?
+  cnae                  String?
+  openedAt              DateTime?
+  revenueStatus         RevenueStatus         @default(UNAVAILABLE)
+  revenueLabel          String                @default("Nao disponivel")
+  previouslyProspected  Boolean               @default(false)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  organization          Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  results               SearchResult[]
+  sources               CompanySource[]
+  contacts              BusinessContact[]
+  officers              PublicOfficer[]
+  revenueEstimates      RevenueEstimate[]
+  enrichmentRuns        EnrichmentRun[]
+  digitalSignals        DigitalSignal[]
+  leadScores            LeadScore[]
+  listItems             ProspectListItem[]
+  crmOpportunities      CRMOpportunity[]
+
+  @@index([organizationId, cnpj])
+  @@index([organizationId, domain])
+}
+
+model CompanySource {
+  id          String     @id @default(cuid())
+  companyId   String
+  provider    String
+  externalId  String?
+  sourceUrl   String?
+  fieldName   String
+  collectedAt DateTime
+  confidence  Confidence @default(MEDIUM)
+  storagePolicy String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model BusinessContact {
+  id          String     @id @default(cuid())
+  companyId   String
+  name        String?
+  role        String?
+  email       String?
+  phone       String?
+  channel     String
+  source      String
+  confidence  Confidence @default(MEDIUM)
+  createdAt   DateTime   @default(now())
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model PublicOfficer {
+  id          String     @id @default(cuid())
+  companyId   String
+  name        String
+  role        String?
+  source      String
+  confidence  Confidence @default(MEDIUM)
+  createdAt   DateTime   @default(now())
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model RevenueEstimate {
+  id          String        @id @default(cuid())
+  companyId   String
+  status      RevenueStatus
+  label       String
+  methodology String?
+  confidence  Confidence    @default(LOW)
+  createdAt   DateTime      @default(now())
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model EnrichmentRun {
+  id          String     @id @default(cuid())
+  companyId   String
+  provider    String
+  status      String
+  startedAt   DateTime
+  finishedAt  DateTime?
+  error       String?
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model DigitalSignal {
+  id          String     @id @default(cuid())
+  companyId   String
+  signalType  String
+  value       String
+  evidence    String
+  confidence  Confidence @default(MEDIUM)
+  checkedAt   DateTime   @default(now())
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model LeadScore {
+  id          String     @id @default(cuid())
+  companyId   String
+  score       Int
+  version     String
+  breakdown   Json
+  explanation String
+  confidence  Confidence @default(MEDIUM)
+  createdAt   DateTime   @default(now())
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model ProspectList {
+  id             String             @id @default(cuid())
+  organizationId String
+  name           String
+  createdAt      DateTime           @default(now())
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items          ProspectListItem[]
+}
+
+model ProspectListItem {
+  id        String       @id @default(cuid())
+  listId    String
+  companyId String
+  tags      String[]
+  notes     String?
+  createdAt DateTime     @default(now())
+  list      ProspectList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, companyId])
+}
+
+model CRMOpportunity {
+  id          String   @id @default(cuid())
+  companyId   String
+  provider    String
+  externalId  String?
+  stage       String
+  owner       String?
+  nextAction  String?
+  syncedAt    DateTime?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model IntegrationConnection {
+  id             String       @id @default(cuid())
+  organizationId String
+  provider       String
+  status         String
+  scopes         String[]
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model ProviderUsage {
+  id              String    @id @default(cuid())
+  searchJobId      String?
+  provider        String
+  sku             String
+  operation       String
+  quantity        Int
+  unitCostUsd     Decimal?  @db.Decimal(12, 6)
+  estimatedCostUsd Decimal? @db.Decimal(12, 4)
+  actualCostUsd   Decimal?  @db.Decimal(12, 4)
+  createdAt       DateTime  @default(now())
+  searchJob       SearchJob? @relation(fields: [searchJobId], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model DataSuppression {
+  id             String       @id @default(cuid())
+  organizationId String
+  subjectType    String
+  identifierHash String
+  reason         String
+  status         String       @default("open")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, identifierHash])
+}
